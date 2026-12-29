@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Task Manager</title>
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --card: #ffffff;
+    --border: #e5e7eb;
+    --text: #111827;
+    --muted: #6b7280;
+    --accent: #2563eb;
+    --accent-soft: #eff6ff;
+    --danger: #dc2626;
+    --success: #16a34a;
+    --radius: 12px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1115;
+      --card: #1a1d24;
+      --border: #2a2e37;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --accent: #3b82f6;
+      --accent-soft: #1e3a5f;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.5;
+  }
+  header {
+    padding: 16px 20px;
+    background: var(--card);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    position: sticky;
+    top: 0;
+    z-index: 10;
+  }
+  header h1 { margin: 0; font-size: 1.25rem; }
+  .container { max-width: 900px; margin: 0 auto; padding: 16px; }
+  .toolbar {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+  }
+  button, .btn {
+    background: var(--accent);
+    color: white;
+    border: none;
+    padding: 8px 14px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 0.95rem;
+  }
+  button.secondary { background: transparent; color: var(--text); border: 1px solid var(--border); }
+  button.danger { background: var(--danger); }
+  input, textarea, select {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--card);
+    color: var(--text);
+    font: inherit;
+  }
+  textarea { min-height: 80px; resize: vertical; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px;
+    margin-bottom: 10px;
+  }
+  .task-title { font-weight: 600; margin: 0 0 4px; }
+  .task-meta { font-size: 0.85rem; color: var(--muted); }
+  .completed { opacity: 0.55; text-decoration: line-through; }
+  .views { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
+  .view-btn { background: transparent; color: var(--text); border: 1px solid var(--border); }
+  .view-btn.active { background: var(--accent); color: white; border-color: var(--accent); }
+  .search { margin-bottom: 12px; }
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(0,0,0,.45);
+    display: flex; align-items: center; justify-content: center;
+    padding: 16px; z-index: 100;
+  }
+  .modal {
+    background: var(--card); border-radius: var(--radius);
+    width: 100%; max-width: 520px; max-height: 90vh; overflow: auto;
+    padding: 20px; border: 1px solid var(--border);
+  }
+  .form-row { margin-bottom: 12px; }
+  .form-row label { display: block; font-size: 0.85rem; margin-bottom: 4px; color: var(--muted); }
+  .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+  .empty { text-align: center; color: var(--muted); padding: 40px 0; }
+  .category-pill {
+    display: inline-block; padding: 2px 8px; border-radius: 999px;
+    background: var(--accent-soft); color: var(--accent); font-size: 0.75rem;
+  }
+  .image-preview { max-width: 100%; max-height: 160px; border-radius: 8px; margin-top: 8px; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Task Manager</h1>
+  <div>
+    <button id="btn-export" class="secondary">Export</button>
+    <button id="btn-import" class="secondary">Import</button>
+    <input type="file" id="import-file" accept=".json" class="hidden">
+  </div>
+</header>
+
+<div class="container">
+  <div class="search">
+    <input type="search" id="search" placeholder="Search all tasks…">
+  </div>
+
+  <div class="views">
+    <button class="view-btn active" data-view="today">Today</button>
+    <button class="view-btn" data-view="upcoming">Upcoming</button>
+    <button class="view-btn" data-view="all">All</button>
+    <button class="view-btn" data-view="categories">Categories</button>
+  </div>
+
+  <div class="toolbar">
+    <button id="btn-new-task">+ New Task</button>
+    <button id="btn-new-category" class="secondary">+ Category</button>
+  </div>
+
+  <div id="task-list"></div>
+</div>
+
+<!-- Task Modal -->
+<div id="task-modal" class="modal-backdrop hidden">
+  <div class="modal">
+    <h2 id="modal-title">New Task</h2>
+    <div class="form-row">
+      <label>Title</label>
+      <input id="f-title" type="text" required>
+    </div>
+    <div class="form-row">
+      <label>Body</label>
+      <textarea id="f-body"></textarea>
+    </div>
+    <div class="form-row">
+      <label>Image</label>
+      <input id="f-image" type="file" accept="image/*">
+      <img id="image-preview" class="image-preview hidden">
+    </div>
+    <div class="form-row">
+      <label>Category</label>
+      <select id="f-category"></select>
+    </div>
+    <div class="form-row">
+      <label>Due date & time</label>
+      <input id="f-due" type="datetime-local">
+    </div>
+    <div class="form-row">
+      <label>Recurrence</label>
+      <select id="f-recurrence">
+        <option value="none">None</option>
+        <option value="daily">Daily</option>
+        <option value="weekly">Weekly</option>
+        <option value="monthly">Monthly</option>
+      </select>
+    </div>
+    <div class="form-row" id="weekly-options" class="hidden">
+      <label>Days of week</label>
+      <div id="dow-checks" style="display:flex;gap:8px;flex-wrap:wrap;"></div>
+    </div>
+    <div class="actions">
+      <button type="button" class="secondary" id="modal-cancel">Cancel</button>
+      <button type="button" id="modal-save">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- Category Modal -->
+<div id="cat-modal" class="modal-backdrop hidden">
+  <div class="modal">
+    <h2>New Category</h2>
+    <div class="form-row">
+      <label>Name</label>
+      <input id="c-name" type="text">
+    </div>
+    <div class="actions">
+      <button class="secondary" id="cat-cancel">Cancel</button>
+      <button id="cat-save">Save</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ---------- Data layer (IndexedDB) ----------
+const DB_NAME = 'TaskManagerDB';
+const DB_VERSION = 1;
+let db;
+
+function openDB() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = () => {
+      const d = req.result;
+      if (!d.objectStoreNames.contains('categories')) d.createObjectStore('categories', { keyPath: 'id' });
+      if (!d.objectStoreNames.contains('tasks')) d.createObjectStore('tasks', { keyPath: 'id' });
+      if (!d.objectStoreNames.contains('exceptions')) d.createObjectStore('exceptions', { keyPath: 'id' });
+    };
+    req.onsuccess = () => { db = req.result; resolve(db); };
+    req.onerror = () => reject(req.error);
+  });
+}
+
+function store(name, mode = 'readonly') {
+  return db.transaction(name, mode).objectStore(name);
+}
+
+async function getAll(storeName) {
+  return new Promise(res => {
+    const req = store(storeName).getAll();
+    req.onsuccess = () => res(req.result || []);
+  });
+}
+async function put(storeName, obj) {
+  return new Promise(res => {
+    const req = store(storeName, 'readwrite').put(obj);
+    req.onsuccess = () => res(obj);
+  });
+}
+async function del(storeName, id) {
+  return new Promise(res => {
+    const req = store(storeName, 'readwrite').delete(id);
+    req.onsuccess = () => res();
+  });
+}
+
+// ---------- Utilities ----------
+const uid = () => crypto.randomUUID();
+const DAYS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+
+function parseLocal(dtStr) {
+  if (!dtStr) return null;
+  return new Date(dtStr);
+}
+function toLocalInput(date) {
+  if (!date) return '';
+  const pad = n => String(n).padStart(2,'0');
+  return `${date.getFullYear()}-${pad(date.getMonth()+1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+function startOfDay(d) {
+  const x = new Date(d);
+  x.setHours(0,0,0,0);
+  return x;
+}
+function isSameDay(a, b) {
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+}
+
+// ---------- Recurrence engine ----------
+function getNextOccurrences(task, fromDate, count = 5) {
+  if (!task.due) return [];
+  const rule = task.recurrence || { type: 'none' };
+  const results = [];
+  let cursor = new Date(task.due);
+  const from = new Date(fromDate);
+  from.setHours(0,0,0,0);
+
+  // Move cursor to first candidate >= from
+  let safety = 0;
+  while (cursor < from && safety < 500) {
+    cursor = advance(cursor, rule);
+    safety++;
+  }
+
+  safety = 0;
+  while (results.length < count && safety < 200) {
+    if (matchesRule(cursor, rule, task)) {
+      results.push(new Date(cursor));
+    }
+    cursor = advance(cursor, rule);
+    safety++;
+  }
+  return results;
+}
+
+function advance(date, rule) {
+  const d = new Date(date);
+  const type = rule.type || 'none';
+  const interval = rule.interval || 1;
+  if (type === 'daily') d.setDate(d.getDate() + interval);
+  else if (type === 'weekly') d.setDate(d.getDate() + 7 * interval);
+  else if (type === 'monthly') d.setMonth(d.getMonth() + interval);
+  else d.setDate(d.getDate() + 1); // fallback
+  return d;
+}
+
+function matchesRule(date, rule, task) {
+  const type = rule.type || 'none';
+  if (type === 'none') return true;
+  if (type === 'weekly' && rule.daysOfWeek && rule.daysOfWeek.length) {
+    return rule.daysOfWeek.includes(date.getDay());
+  }
+  return true;
+}
+
+// ---------- App state ----------
+let categories = [];
+let tasks = [];
+let exceptions = [];
+let currentView = 'today';
+let searchQuery = '';
+let editingTask = null;
+
+// ---------- Render ----------
+async function load() {
+  categories = await getAll('categories');
+  tasks = await getAll('tasks');
+  exceptions = await getAll('exceptions');
+  render();
+}
+
+function render() {
+  const list = document.getElementById('task-list');
+  const now = new Date();
+  const todayStart = startOfDay(now);
+
+  let items = [];
+
+  if (currentView === 'today') {
+    tasks.forEach(t => {
+      const occs = getNextOccurrences(t, todayStart, 3);
+      occs.forEach(occ => {
+        if (isSameDay(occ, now)) {
+          items.push({ task: t, due: occ, isInstance: true });
+        }
+      });
+    });
+  } else if (currentView === 'upcoming') {
+    const end = new Date(now);
+    end.setDate(end.getDate() + 14);
+    tasks.forEach(t => {
+      const occs = getNextOccurrences(t, now, 10);
+      occs.forEach(occ => {
+        if (occ >= now && occ <= end) {
+          items.push({ task: t, due: occ, isInstance: true });
+        }
+      });
+    });
+    items.sort((a,b) => a.due - b.due);
+  } else if (currentView === 'all') {
+    items = tasks.map(t => ({ task: t, due: t.due ? new Date(t.due) : null, isInstance: false }));
+  } else if (currentView === 'categories') {
+    // simple group later; for now list all
+    items = tasks.map(t => ({ task: t, due: t.due ? new Date(t.due) : null, isInstance: false }));
+  }
+
+  // search filter
+  if (searchQuery) {
+    const q = searchQuery.toLowerCase();
+    items = items.filter(i =>
+      (i.task.title || '').toLowerCase().includes(q) ||
+      (i.task.body || '').toLowerCase().includes(q)
+    );
+  }
+
+  if (!items.length) {
+    list.innerHTML = `<div class="empty">No tasks in this view.</div>`;
+    return;
+  }
+
+  list.innerHTML = items.map(({ task, due }) => {
+    const cat = categories.find(c => c.id === task.categoryId);
+    const dueStr = due ? due.toLocaleString([], { month:'short', day:'numeric', hour:'2-digit', minute:'2-digit' }) : 'No date';
+    const rec = task.recurrence?.type && task.recurrence.type !== 'none' ? ` · ${task.recurrence.type}` : '';
+    return `
+      <div class="card" data-id="${task.id}">
+        <div class="task-title">${escapeHtml(task.title || '(no title)')}</div>
+        <div class="task-meta">
+          ${cat ? `<span class="category-pill">${escapeHtml(cat.name)}</span> · ` : ''}
+          ${dueStr}${rec}
+        </div>
+        ${task.body ? `<div style="margin-top:6px;font-size:0.9rem;">${escapeHtml(task.body).slice(0,180)}${task.body.length>180?'…':''}</div>` : ''}
+        ${task.image ? `<img src="${task.image}" class="image-preview">` : ''}
+        <div style="margin-top:8px;display:flex;gap:6px;">
+          <button class="secondary btn-complete" data-id="${task.id}" data-due="${due?.toISOString()||''}">Complete</button>
+          <button class="secondary btn-edit" data-id="${task.id}">Edit</button>
+          <button class="danger btn-delete" data-id="${task.id}">Delete</button>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&','<':'<','>':'>','"':'"',"'":'&#39;'}[c]));
+}
+
+// ---------- Modals & events ----------
+function openTaskModal(task = null) {
+  editingTask = task;
+  document.getElementById('modal-title').textContent = task ? 'Edit Task' : 'New Task';
+  document.getElementById('f-title').value = task?.title || '';
+  document.getElementById('f-body').value = task?.body || '';
+  document.getElementById('f-due').value = task?.due ? toLocalInput(new Date(task.due)) : '';
+  document.getElementById('f-recurrence').value = task?.recurrence?.type || 'none';
+  // categories
+  const sel = document.getElementById('f-category');
+  sel.innerHTML = '<option value="">None</option>' + categories.map(c =>
+    `<option value="${c.id}" ${task?.categoryId===c.id?'selected':''}>${escapeHtml(c.name)}</option>`
+  ).join('');
+  // image
+  const prev = document.getElementById('image-preview');
+  if (task?.image) { prev.src = task.image; prev.classList.remove('hidden'); }
+  else prev.classList.add('hidden');
+  document.getElementById('task-modal').classList.remove('hidden');
+}
+
+function closeTaskModal() {
+  document.getElementById('task-modal').classList.add('hidden');
+  editingTask = null;
+}
+
+async function saveTask() {
+  const title = document.getElementById('f-title').value.trim();
+  if (!title) return alert('Title required');
+  const body = document.getElementById('f-body').value;
+  const categoryId = document.getElementById('f-category').value || null;
+  const dueVal = document.getElementById('f-due').value;
+  const recType = document.getElementById('f-recurrence').value;
+  const recurrence = recType === 'none' ? { type: 'none' } : { type: recType, interval: 1 };
+
+  let image = editingTask?.image || null;
+  const fileInput = document.getElementById('f-image');
+  if (fileInput.files[0]) {
+    image = await fileToDataURL(fileInput.files[0]);
+  }
+
+  const task = {
+    id: editingTask?.id || uid(),
+    title, body, categoryId, image,
+    due: dueVal ? new Date(dueVal).toISOString() : null,
+    recurrence,
+    createdAt: editingTask?.createdAt || new Date().toISOString(),
+    updatedAt: new Date().toISOString()
+  };
+  await put('tasks', task);
+  closeTaskModal();
+  await load();
+}
+
+function fileToDataURL(file) {
+  return new Promise(res => {
+    const r = new FileReader();
+    r.onload = () => res(r.result);
+    r.readAsDataURL(file);
+  });
+}
+
+// Complete: for recurring, we just note it (simple version marks series complete for now; later add exceptions)
+async function completeTask(id, dueIso) {
+  const task = tasks.find(t => t.id === id);
+  if (!task) return;
+  if (!task.recurrence || task.recurrence.type === 'none') {
+    task.completed = true;
+    await put('tasks', task);
+  } else {
+    // simple: advance the due date to next occurrence
+    const nexts = getNextOccurrences(task, new Date(dueIso || Date.now()), 2);
+    if (nexts[1]) {
+      task.due = nexts[1].toISOString();
+      await put('tasks', task);
+    }
+  }
+  await load();
+}
+
+async function deleteTask(id) {
+  if (!confirm('Delete this task?')) return;
+  await del('tasks', id);
+  await load();
+}
+
+// Categories
+function openCatModal() {
+  document.getElementById('c-name').value = '';
+  document.getElementById('cat-modal').classList.remove('hidden');
+}
+function closeCatModal() {
+  document.getElementById('cat-modal').classList.add('hidden');
+}
+async function saveCategory() {
+  const name = document.getElementById('c-name').value.trim();
+  if (!name) return;
+  await put('categories', { id: uid(), name, createdAt: new Date().toISOString() });
+  closeCatModal();
+  await load();
+}
+
+// Export / Import
+async function exportData() {
+  const data = {
+    categories: await getAll('categories'),
+    tasks: await getAll('tasks'),
+    exceptions: await getAll('exceptions'),
+    exportedAt: new Date().toISOString()
+  };
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `tasks-${new Date().toISOString().slice(0,10)}.json`;
+  a.click();
+}
+
+async function importData(file) {
+  const text = await file.text();
+  const data = JSON.parse(text);
+  if (data.categories) for (const c of data.categories) await put('categories', c);
+  if (data.tasks) for (const t of data.tasks) await put('tasks', t);
+  if (data.exceptions) for (const e of data.exceptions) await put('exceptions', e);
+  await load();
+  alert('Imported');
+}
+
+// ---------- Init & events ----------
+document.addEventListener('DOMContentLoaded', async () => {
+  await openDB();
+  await load();
+
+  document.getElementById('btn-new-task').onclick = () => openTaskModal();
+  document.getElementById('btn-new-category').onclick = openCatModal;
+  document.getElementById('modal-cancel').onclick = closeTaskModal;
+  document.getElementById('modal-save').onclick = saveTask;
+  document.getElementById('cat-cancel').onclick = closeCatModal;
+  document.getElementById('cat-save').onclick = saveCategory;
+
+  document.getElementById('search').oninput = e => {
+    searchQuery = e.target.value;
+    render();
+  };
+
+  document.querySelectorAll('.view-btn').forEach(btn => {
+    btn.onclick = () => {
+      document.querySelectorAll('.view-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      currentView = btn.dataset.view;
+      render();
+    };
+  });
+
+  document.getElementById('task-list').onclick = e => {
+    const edit = e.target.closest('.btn-edit');
+    const delBtn = e.target.closest('.btn-delete');
+    const comp = e.target.closest('.btn-complete');
+    if (edit) {
+      const t = tasks.find(x => x.id === edit.dataset.id);
+      openTaskModal(t);
+    } else if (delBtn) {
+      deleteTask(delBtn.dataset.id);
+    } else if (comp) {
+      completeTask(comp.dataset.id, comp.dataset.due);
+    }
+  };
+
+  document.getElementById('btn-export').onclick = exportData;
+  document.getElementById('btn-import').onclick = () => document.getElementById('import-file').click();
+  document.getElementById('import-file').onchange = e => {
+    if (e.target.files[0]) importData(e.target.files[0]);
+  };
+
+  // Image preview
+  document.getElementById('f-image').onchange = e => {
+    const f = e.target.files[0];
+    const prev = document.getElementById('image-preview');
+    if (f) {
+      const r = new FileReader();
+      r.onload = () => { prev.src = r.result; prev.classList.remove('hidden'); };
+      r.readAsDataURL(f);
+    }
+  };
+});
+</script>
+</body>
+</html>
